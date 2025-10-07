@@ -1,0 +1,555 @@
+# Projeto: Painel do Campeonato — Node.js + SQLite
+
+Este projeto transforma o seu HTML em um site completo com **persistência em SQLite** e uma API REST simples. Ele também serve os arquivos estáticos (o front-end) a partir do servidor.
+
+---
+
+## Estrutura do projeto
+
+```
+projeto-campeonato/
+├─ public/
+│  ├─ index.html         # Front-end (versão adaptada para usar a API)
+│  └─ assets/            # (opcional) css/js adicionais
+├─ server.js             # Servidor Express + endpoints da API
+├─ package.json
+├─ db.js                 # helper para inicializar e acessar o SQLite
+├─ init-db.sql           # script SQL para criar tabelas (opcional)
+└─ README.md
+```
+
+---
+
+## Como usar
+
+1. Instale dependências:
+
+```bash
+npm install
+```
+
+2. Inicialize (o `server.js` cuida de criar o banco automaticamente se não existir).
+
+3. Rode o servidor:
+
+```bash
+node server.js
+```
+
+4. Abra no navegador: `http://localhost:3000` (o servidor serve o `public/index.html`).
+
+---
+
+## Arquivos gerados
+
+Abaixo estão os arquivos principais. Copie cada bloco em arquivos com os nomes indicados.
+
+---
+
+### `package.json`
+
+```json
+{
+  "name": "projeto-campeonato",
+  "version": "1.0.0",
+  "description": "Painel do campeonato com backend Node.js e SQLite",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.18.2",
+    "sqlite3": "^5.1.6",
+    "body-parser": "^1.20.2"
+  }
+}
+```
+
+---
+
+### `db.js` (helper para SQLite)
+
+```js
+const sqlite3 = require('sqlite3').verbose();
+const path = require('path');
+const DB_PATH = path.join(__dirname, 'database.db');
+
+function openDb() {
+  return new sqlite3.Database(DB_PATH);
+}
+
+function initDb() {
+  const db = openDb();
+
+  db.serialize(() => {
+    db.run(`
+      CREATE TABLE IF NOT EXISTS teams (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT UNIQUE,
+        p INTEGER DEFAULT 0,
+        j INTEGER DEFAULT 0,
+        v INTEGER DEFAULT 0,
+        e INTEGER DEFAULT 0,
+        d INTEGER DEFAULT 0,
+        gp INTEGER DEFAULT 0,
+        gc INTEGER DEFAULT 0,
+        sg INTEGER DEFAULT 0
+      );
+    `);
+
+    db.run(`
+      CREATE TABLE IF NOT EXISTS matches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        round INTEGER,
+        home TEXT,
+        away TEXT,
+        homeScore INTEGER,
+        awayScore INTEGER
+      );
+    `);
+  });
+
+  return db;
+}
+
+module.exports = { openDb, initDb };
+```
+
+---
+
+### `server.js`
+
+```js
+const express = require('express');
+const bodyParser = require('body-parser');
+const path = require('path');
+const cors = require('cors');
+const { openDb, initDb } = require('./db');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.use(cors());
+app.use(bodyParser.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+// Inicializa DB e popula seeds se vazio
+const db = initDb();
+
+function seedIfEmpty() {
+  db.get('SELECT COUNT(*) as cnt FROM teams', (err, row) => {
+    if (err) { console.error(err); return; }
+    if (row.cnt === 0) {
+      const teams = ['DEMO','DIDICO','RUFINO','RODRIGO','JIMMY','RETALHADOR','TILÔ','EDUARDO','COUTTO','WANDERSON','NOOB','BIBILOTE'];
+      const stmt = db.prepare('INSERT INTO teams (name) VALUES (?)');
+      teams.forEach(t => stmt.run(t));
+      stmt.finalize();
+    }
+  });
+
+  db.get('SELECT COUNT(*) as cnt FROM matches', (err, row) => {
+    if (err) { console.error(err); return; }
+    if (row.cnt === 0) {
+      const schedule = [
+        {round:1,home:'DEMO',away:'BIBILOTE'}, {round:1,home:'DIDICO',away:'NOOB'}, {round:1,home:'RUFINO',away:'WANDERSON'},
+        {round:1,home:'RODRIGO',away:'COUTTO'}, {round:1,home:'JIMMY',away:'EDUARDO'}, {round:1,home:'RETALHADOR',away:'TILÔ'},
+        {round:2,home:'NOOB',away:'DEMO'}, {round:2,home:'WANDERSON',away:'DIDICO'}, {round:2,home:'COUTTO',away:'RUFINO'},
+        {round:2,home:'EDUARDO',away:'RODRIGO'}, {round:2,home:'TILÔ',away:'JIMMY'}, {round:2,home:'BIBILOTE',away:'RETALHADOR'},
+        {round:3,home:'DEMO',away:'WANDERSON'}, {round:3,home:'DIDICO',away:'COUTTO'}, {round:3,home:'RUFINO',away:'EDUARDO'},
+        {round:3,home:'RODRIGO',away:'TILÔ'}, {round:3,home:'JIMMY',away:'RETALHADOR'}, {round:3,home:'NOOB',away:'BIBILOTE'},
+        {round:4,home:'COUTTO',away:'DEMO'}, {round:4,home:'EDUARDO',away:'DIDICO'}, {round:4,home:'TILÔ',away:'RUFINO'},
+        {round:4,home:'RETALHADOR',away:'RODRIGO'}, {round:4,home:'BIBILOTE',away:'JIMMY'}, {round:4,home:'WANDERSON',away:'NOOB'},
+        {round:5,home:'DEMO',away:'EDUARDO'}, {round:5,home:'DIDICO',away:'TILÔ'}, {round:5,home:'RUFINO',away:'RETALHADOR'},
+        {round:5,home:'RODRIGO',away:'BIBILOTE'}, {round:5,home:'JIMMY',away:'NOOB'}, {round:5,home:'COUTTO',away:'WANDERSON'},
+        {round:6,home:'TILÔ',away:'DEMO'}, {round:6,home:'RETALHADOR',away:'DIDICO'}, {round:6,home:'BIBILOTE',away:'RUFINO'},
+        {round:6,home:'NOOB',away:'RODRIGO'}, {round:6,home:'WANDERSON',away:'JIMMY'}, {round:6,home:'EDUARDO',away:'COUTTO'},
+        {round:7,home:'DEMO',away:'RETALHADOR'}, {round:7,home:'DIDICO',away:'BIBILOTE'}, {round:7,home:'RUFINO',away:'NOOB'},
+        {round:7,home:'RODRIGO',away:'WANDERSON'}, {round:7,home:'JIMMY',away:'COUTTO'}, {round:7,home:'TILÔ',away:'EDUARDO'},
+        {round:8,home:'BIBILOTE',away:'DEMO'}, {round:8,home:'NOOB',away:'DIDICO'}, {round:8,home:'WANDERSON',away:'RUFINO'},
+        {round:8,home:'COUTTO',away:'RODRIGO'}, {round:8,home:'EDUARDO',away:'JIMMY'}, {round:8,home:'TILÔ',away:'RETALHADOR'},
+        {round:22,home:'RODRIGO',away:'COUTTO'}
+      ];
+
+      const stmt2 = db.prepare('INSERT INTO matches (round, home, away, homeScore, awayScore) VALUES (?,?,?,?,?)');
+      schedule.forEach(m => stmt2.run(m.round, m.home, m.away, null, null));
+      stmt2.finalize();
+    }
+  });
+}
+
+seedIfEmpty();
+
+// Endpoint: retorna todo o estado (teams + matches)
+app.get('/api/data', (req, res) => {
+  db.serialize(() => {
+    db.all('SELECT * FROM teams', (err, teams) => {
+      if (err) return res.status(500).json({ error: err.message });
+      db.all('SELECT * FROM matches ORDER BY round, id', (err2, matches) => {
+        if (err2) return res.status(500).json({ error: err2.message });
+        res.json({ teams, matches });
+      });
+    });
+  });
+});
+
+// Endpoint: atualiza placar de uma partida (body: { id, homeScore, awayScore })
+app.post('/api/match/update', (req, res) => {
+  const { id, homeScore, awayScore } = req.body;
+  if (typeof id === 'undefined') return res.status(400).json({ error: 'id é obrigatório' });
+
+  db.run('UPDATE matches SET homeScore = ?, awayScore = ? WHERE id = ?', [homeScore, awayScore, id], function(err) {
+    if (err) return res.status(500).json({ error: err.message });
+    // após salvar, recalcula tabela no servidor
+    recalcStandings((err, standings) => {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json({ success: true, standings });
+    });
+  });
+});
+
+function recalcStandings(cb) {
+  // zera estatísticas
+  db.serialize(() => {
+    db.run('UPDATE teams SET p=0,j=0,v=0,e=0,d=0,gp=0,gc=0,sg=0', (err) => {
+      if (err) return cb(err);
+
+      db.all('SELECT * FROM matches WHERE homeScore IS NOT NULL AND awayScore IS NOT NULL', (err2, matches) => {
+        if (err2) return cb(err2);
+
+        // faz cálculos em memória e persiste
+        db.all('SELECT name FROM teams', (err3, teamsRows) => {
+          if (err3) return cb(err3);
+
+          const teamsMap = {};
+          teamsRows.forEach(r => teamsMap[r.name] = { name: r.name, p:0,j:0,v:0,e:0,d:0,gp:0,gc:0,sg:0 });
+
+          matches.forEach(m => {
+            const home = teamsMap[m.home];
+            const away = teamsMap[m.away];
+            home.j++;
+            away.j++;
+            home.gp += m.homeScore;
+            home.gc += m.awayScore;
+            away.gp += m.awayScore;
+            away.gc += m.homeScore;
+            home.sg = home.gp - home.gc;
+            away.sg = away.gp - away.gc;
+
+            if (m.homeScore > m.awayScore) {
+              home.p += 3; home.v++; away.d++;
+            } else if (m.homeScore < m.awayScore) {
+              away.p += 3; away.v++; home.d++;
+            } else {
+              home.p +=1; away.p +=1; home.e++; away.e++;
+            }
+          });
+
+          const stmt = db.prepare('UPDATE teams SET p=?, j=?, v=?, e=?, d=?, gp=?, gc=?, sg=? WHERE name=?');
+          Object.values(teamsMap).forEach(t => {
+            stmt.run(t.p, t.j, t.v, t.e, t.d, t.gp, t.gc, t.sg, t.name);
+          });
+          stmt.finalize(() => {
+            db.all('SELECT * FROM teams ORDER BY p DESC, v DESC, sg DESC, gp DESC', (err4, updatedTeams) => {
+              if (err4) return cb(err4);
+              cb(null, updatedTeams);
+            });
+          });
+        });
+      });
+    });
+  });
+}
+
+// endpoint para resetar ou importar dados inteiros (útil para upload JSON)
+app.post('/api/data/import', (req, res) => {
+  const { teams, matches } = req.body;
+  if (!Array.isArray(teams) || !Array.isArray(matches)) return res.status(400).json({ error: 'Formato inválido' });
+
+  db.serialize(() => {
+    db.run('DELETE FROM matches');
+    db.run('DELETE FROM teams');
+
+    const st = db.prepare('INSERT INTO teams (name,p,j,v,e,d,gp,gc,sg) VALUES (?,?,?,?,?,?,?,?,?)');
+    teams.forEach(t => st.run(t.name, t.p||0, t.j||0, t.v||0, t.e||0, t.d||0, t.gp||0, t.gc||0, t.sg||0));
+    st.finalize();
+
+    const sm = db.prepare('INSERT INTO matches (round,home,away,homeScore,awayScore) VALUES (?,?,?,?,?)');
+    matches.forEach(m => sm.run(m.round, m.home, m.away, m.homeScore, m.awayScore));
+    sm.finalize(() => {
+      recalcStandings((err, standings) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ success: true, standings });
+      });
+    });
+  });
+});
+
+app.listen(PORT, () => console.log(`Servidor rodando em http://localhost:${PORT}`));
+```
+
+---
+
+### `public/index.html` (front-end adaptado)
+
+> Nota: este arquivo é seu HTML original adaptado para usar a API do servidor em vez de `localStorage`. Mantive o layout, Tailwind e Chart.js.
+
+```html
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Painel do Campeonato - Pontos Corridos</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>body{font-family:'Inter',sans-serif;background:#f8fafc}</style>
+</head>
+<body class="text-gray-800">
+  <div class="container mx-auto p-4 sm:p-6 lg:p-8">
+    <header class="text-center mb-8">
+      <h1 class="text-3xl sm:text-4xl font-bold text-gray-900">Painel Interativo do Campeonato</h1>
+      <p class="text-lg text-gray-600 mt-2">Insira os placares dos jogos e acompanhe a classificação em tempo real.</p>
+    </header>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <main class="lg:col-span-2 bg-white p-6 rounded-2xl shadow-lg border border-gray-200">
+        <div class="flex flex-col sm:flex-row justify-between items-center mb-6">
+          <h2 class="text-2xl font-bold text-gray-800 mb-4 sm:mb-0">Calendário de Jogos</h2>
+          <div class="flex items-center space-x-2">
+            <label for="round-selector" class="font-semibold text-gray-700">Rodada:</label>
+            <select id="round-selector" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg block w-full p-2.5"></select>
+          </div>
+        </div>
+        <div id="schedule-container" class="space-y-4"></div>
+      </main>
+
+      <aside class="lg:col-span-1 bg-white p-6 rounded-2xl shadow-lg border border-gray-200">
+        <h2 class="text-2xl font-bold text-gray-800 mb-6 text-center">Tabela de Classificação</h2>
+        <div class="table-responsive">
+          <table class="w-full text-sm text-left text-gray-600">
+            <thead class="text-xs text-gray-700 uppercase bg-gray-100">
+              <tr>
+                <th class="px-3 py-3 text-center">P</th>
+                <th class="px-4 py-3">Equipe</th>
+                <th class="px-2 py-3 text-center">P</th>
+                <th class="px-2 py-3 text-center">J</th>
+                <th class="px-2 py-3 text-center">V</th>
+                <th class="px-2 py-3 text-center">E</th>
+                <th class="px-2 py-3 text-center">D</th>
+                <th class="px-2 py-3 text-center">GP</th>
+                <th class="px-2 py-3 text-center">GC</th>
+                <th class="px-2 py-3 text-center">SG</th>
+              </tr>
+            </thead>
+            <tbody id="standings-body"></tbody>
+          </table>
+        </div>
+      </aside>
+    </div>
+
+    <section class="mt-8 bg-white p-6 rounded-2xl shadow-lg border border-gray-200">
+      <div class="flex flex-col sm:flex-row justify-between items-center mb-6">
+        <h2 class="text-2xl font-bold text-gray-800 mb-4 sm:mb-0">Desempenho das Equipes</h2>
+        <div class="flex items-center space-x-2">
+          <label for="chart-data-selector" class="font-semibold text-gray-700">Métrica:</label>
+          <select id="chart-data-selector" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg block w-full p-2.5">
+            <option value="p" selected>Pontos</option>
+            <option value="gp">Gols Pró</option>
+            <option value="sg">Saldo de Gols</option>
+          </select>
+        </div>
+      </div>
+      <div class="chart-container relative w-full max-w-4xl mx-auto h-96 md:h-[450px]"><canvas id="performanceChart"></canvas></div>
+    </section>
+
+  </div>
+
+  <script>
+    // Variáveis locais
+    let teams = [];
+    let matches = [];
+    let performanceChart;
+
+    async function fetchData() {
+      try {
+        const res = await fetch('/api/data');
+        const data = await res.json();
+        teams = data.teams;
+        matches = data.matches;
+      } catch (err) {
+        console.error('Erro ao buscar dados da API', err);
+        // fallback para localStorage (se houver)
+        const saved = localStorage.getItem('campeonatoScheduleData');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          teams = parsed.teams || [];
+          matches = parsed.matches || [];
+        }
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      await fetchData();
+      populateRoundSelector();
+      renderSchedule(getFirstRound());
+      updateTable();
+      initializeChart();
+
+      document.getElementById('round-selector').addEventListener('change', (e) => renderSchedule(parseInt(e.target.value)));
+      document.getElementById('chart-data-selector').addEventListener('change', () => updateChart());
+    });
+
+    function getFirstRound(){
+      const rounds = [...new Set(matches.map(m=>m.round))].sort((a,b)=>a-b);
+      return rounds.length?rounds[0]:1;
+    }
+
+    function populateRoundSelector() {
+      const selector = document.getElementById('round-selector');
+      selector.innerHTML = '';
+      const rounds = [...new Set(matches.map(match => match.round))].sort((a,b)=>a-b);
+      rounds.forEach(round => {
+        const option = document.createElement('option');
+        option.value = round;
+        option.textContent = `${round}ª Rodada`;
+        selector.appendChild(option);
+      });
+    }
+
+    function renderSchedule(round) {
+      const container = document.getElementById('schedule-container');
+      container.innerHTML = '';
+      const roundMatches = matches.filter(match => match.round === round);
+
+      roundMatches.forEach(match => {
+        const card = document.createElement('div');
+        card.className = 'flex items-center justify-between p-4 rounded-lg border bg-gray-50/50';
+        card.innerHTML = `
+          <span class="font-semibold text-right w-2/5 truncate pr-2">${match.home}</span>
+          <div class="flex items-center space-x-2">
+            <input type="number" min="0" class="score-input w-12 text-center font-bold bg-white border-gray-300 rounded-md" data-match-id="${match.id}" data-team-type="home" value="${match.homeScore !== null ? match.homeScore : ''}">
+            <span class="text-gray-400 font-bold">x</span>
+            <input type="number" min="0" class="score-input w-12 text-center font-bold bg-white border-gray-300 rounded-md" data-match-id="${match.id}" data-team-type="away" value="${match.awayScore !== null ? match.awayScore : ''}">
+          </div>
+          <span class="font-semibold text-left w-2/5 truncate pl-2">${match.away}</span>
+        `;
+        container.appendChild(card);
+      });
+
+      document.querySelectorAll('.score-input').forEach(input => input.addEventListener('change', handleScoreInput));
+    }
+
+    async function handleScoreInput(e) {
+      const id = parseInt(e.target.dataset.matchId);
+      const teamType = e.target.dataset.teamType;
+      const value = e.target.value === '' ? null : parseInt(e.target.value);
+
+      // atualiza localmente
+      const match = matches.find(m=>m.id===id);
+      if (!match) return;
+      if (teamType==='home') match.homeScore = value; else match.awayScore = value;
+
+      // salva no servidor
+      try {
+        await fetch('/api/match/update', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ id: id, homeScore: match.homeScore, awayScore: match.awayScore })
+        });
+        // recarrega dados atualizados
+        await fetchData();
+        updateTable();
+        saveLocalBackup();
+      } catch (err) {
+        console.error('Erro ao salvar placar:', err);
+        // salva localmente como fallback
+        saveLocalBackup();
+        updateTable();
+      }
+    }
+
+    function saveLocalBackup(){
+      try{
+        localStorage.setItem('campeonatoScheduleData', JSON.stringify({ teams, matches }));
+      }catch(e){console.warn('Não foi possível salvar backup local', e)}
+    }
+
+    function updateTable() {
+      teams.sort((a,b)=>{ if (b.p!==a.p) return b.p-a.p; if (b.v!==a.v) return b.v-a.v; if (b.sg!==a.sg) return b.sg-a.sg; if (b.gp!==a.gp) return b.gp-a.gp; return a.name.localeCompare(b.name)});
+      const tableBody = document.getElementById('standings-body');
+      tableBody.innerHTML = '';
+      teams.forEach((team,index)=>{
+        const tr = document.createElement('tr'); tr.className='bg-white border-b hover:bg-gray-50';
+        tr.innerHTML = `
+          <td class="px-3 py-3 font-medium text-gray-900 text-center">${index+1}</td>
+          <th scope="row" class="px-4 py-3 font-bold text-gray-900 whitespace-nowrap">${team.name}</th>
+          <td class="px-2 py-3 text-center font-bold">${team.p}</td>
+          <td class="px-2 py-3 text-center">${team.j}</td>
+          <td class="px-2 py-3 text-center text-green-600">${team.v}</td>
+          <td class="px-2 py-3 text-center text-yellow-600">${team.e}</td>
+          <td class="px-2 py-3 text-center text-red-600">${team.d}</td>
+          <td class="px-2 py-3 text-center">${team.gp}</td>
+          <td class="px-2 py-3 text-center">${team.gc}</td>
+          <td class="px-2 py-3 text-center font-medium">${team.sg}</td>
+        `;
+        tableBody.appendChild(tr);
+      });
+      updateChart();
+    }
+
+    function initializeChart(){
+      const ctx = document.getElementById('performanceChart').getContext('2d');
+      performanceChart = new Chart(ctx, {
+        type: 'bar',
+        data: { labels: [], datasets: [{ label: 'Pontos', data: [], backgroundColor: 'rgba(59, 130, 246, 0.7)', borderColor:'rgba(59,130,246,1)', borderWidth:1 }] },
+        options: { responsive:true, maintainAspectRatio:false, scales:{ y:{ beginAtZero:true }, x:{ ticks:{ autoSkip:false, maxRotation:45, minRotation:45 } } }, plugins:{ legend:{ display:false } } }
+      });
+      updateChart();
+    }
+
+    function updateChart(){
+      if(!performanceChart) return;
+      const selectedMetric = document.getElementById('chart-data-selector').value;
+      const metricLabels = { p: 'Pontos', gp: 'Gols Pró', sg: 'Saldo de Gols' };
+      const metricColors = { p: 'rgba(59, 130, 246, 0.7)', gp: 'rgba(16, 185, 129, 0.7)', sg: 'rgba(239, 68, 68, 0.7)'};
+
+      const sorted = [...teams].sort((a,b)=>b[selectedMetric]-a[selectedMetric]);
+      performanceChart.data.labels = sorted.map(t=>t.name);
+      performanceChart.data.datasets[0].label = metricLabels[selectedMetric];
+      performanceChart.data.datasets[0].data = sorted.map(t=>t[selectedMetric]);
+      performanceChart.data.datasets[0].backgroundColor = metricColors[selectedMetric];
+      performanceChart.data.datasets[0].borderColor = metricColors[selectedMetric].replace('0.7','1');
+      performanceChart.update();
+    }
+  </script>
+</body>
+</html>
+```
+
+---
+
+### `init-db.sql` (opcional)
+
+```sql
+CREATE TABLE teams (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT UNIQUE,
+  p INTEGER DEFAULT 0,
+  j INTEGER DEFAULT 0,
+  v INTEGER DEFAULT 0,
+  e INTEGER DEFAULT 0,
+  d INTEGER DEFAULT 0,
+  gp INTEGER DEFAULT 0,
+  gc INTEGER DEFAULT 0,
+  sg INTEGER DEFAULT 0
+);
+
+CREATE TABLE matches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  round INTEGER,
+  home TEXT,
+  away TEXT,
+  homeScore INTEGER,
+  awayScore INTEGER
+);
